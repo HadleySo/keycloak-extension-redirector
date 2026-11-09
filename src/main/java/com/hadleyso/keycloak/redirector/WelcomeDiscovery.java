@@ -2,6 +2,7 @@ package com.hadleyso.keycloak.redirector;
 
 import java.util.List;
 import org.jboss.logging.Logger;
+import org.keycloak.WebAuthnConstants;
 import org.keycloak.authentication.AuthenticationFlowContext;
 import org.keycloak.authentication.AuthenticationFlowError;
 import org.keycloak.authentication.Authenticator;
@@ -28,9 +29,26 @@ public class WelcomeDiscovery implements Authenticator {
     public void action(AuthenticationFlowContext context) {
         log.info("WelcomeDiscovery.action");
 
-        String usernameOrEmail = context.getHttpRequest()
-            .getDecodedFormParameters()
-            .getFirst("username");
+        WebAuthnConditionalUIAuthenticator webauthn =
+            new WebAuthnConditionalUIAuthenticator(
+                context.getSession(),
+                ctx -> ctx.form()
+                    .setAttribute("login", new LoginBean(null))
+                    .createForm("redirector-form.ftl")
+            );
+
+        var formData = context.getHttpRequest().getDecodedFormParameters();
+
+        // Handle passkey authentication first
+        if (webauthn.isPasskeysEnabled() &&
+            (formData.containsKey(WebAuthnConstants.AUTHENTICATOR_DATA) ||
+            formData.containsKey(WebAuthnConstants.ERROR))) {
+
+            webauthn.action(context);
+            return;
+        }
+
+        String usernameOrEmail = formData.getFirst("username");
 
         if (logger.isTraceEnabled()) {
             logger.tracef("Passed username - ", usernameOrEmail);
